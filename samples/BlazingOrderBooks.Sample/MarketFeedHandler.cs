@@ -252,9 +252,9 @@ internal sealed class MarketFeedHandler : BackgroundService, IDataProvider
         var window = Math.Max(64, (int)BitOperationsPow2(_options.WindowTicks));
         using var ring = new SpscByteRing(_options.WireBytes);
         var tick = Math.Max(1, _options.TickSize);
-        using var exchange = new Exchange(Mid, new Random(), ring, window, _options.DepthIntervalMs,
+        var exchange = new Exchange(Mid, new Random(), ring, window, _options.DepthIntervalMs,
             _options.DepthDelayMs, _options.DropEvery, tick, _options.JumpEveryMs, _options.JumpTicks);
-        using var builder = new BookBuilder(window, Mid, Stats, tick);
+        var builder = new BookBuilder(window, Mid, Stats, tick);
         var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var handler = new Thread(() => RunHandler(ring, exchange, builder, journal, acceleratedJournal, ready))
             { IsBackground = true, Name = "market feed handler" };

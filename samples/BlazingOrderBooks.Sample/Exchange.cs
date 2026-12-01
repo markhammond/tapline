@@ -49,7 +49,7 @@ internal static class Clock
 ///         sweeper trades there — the trades printed at once, the book's change in the next depth update.
 ///     </para>
 /// </summary>
-internal sealed class Exchange : IDisposable
+internal sealed class Exchange
 {
     public const int Depth = 25;
     private const int MinLevels = 5; // cancels and market orders never thin a side below this
@@ -121,11 +121,6 @@ internal sealed class Exchange : IDisposable
 
     /// <summary>Instantaneous gaps made (<c>jumpEveryMs</c>).</summary>
     public long Jumps { get; private set; }
-
-    public void Dispose()
-    {
-        _book.Dispose();
-    }
 
     /// <summary>The handler lost the sequence: the whole book goes out at the next step.</summary>
     public void RequestSnapshot()

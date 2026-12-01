@@ -34,9 +34,9 @@ internal static class FeedBench
         const long mid = 6_500_000;
         var stats = new FeedStats { DepthIntervalMs = depthIntervalMs, Waiting = "none: one thread" };
         using var ring = new Tapline.SpscByteRing(1 << 20);
-        using var exchange = new Exchange(mid, new Random(42), ring, window, depthIntervalMs, 0,
+        var exchange = new Exchange(mid, new Random(42), ring, window, depthIntervalMs, 0,
             jumpEveryMs: jumpEveryMs, jumpTicks: 2_000);
-        using var builder = new BookBuilder(window, mid, stats);
+        var builder = new BookBuilder(window, mid, stats);
         Console.WriteLine(
             $"Feed bench: {seconds:F0} s, depth every {depthIntervalMs} ms, {(jumpEveryMs > 0 ? $"a 2,000-tick jump every {jumpEveryMs:N0} ms" : "no jumps")}, a {window:N0}-tick window, one thread; load average {LoadAverage()}");
         long messages = 0, baseline = 0, baselineAt = 0;
