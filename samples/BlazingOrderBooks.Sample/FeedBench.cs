@@ -28,7 +28,7 @@ internal static class FeedBench
         return true;
     }
 
-    private static unsafe void Run(double seconds, int depthIntervalMs, int jumpEveryMs)
+    private static void Run(double seconds, int depthIntervalMs, int jumpEveryMs)
     {
         var window = new MarketFeedOptions().WindowTicks;
         const long mid = 6_500_000;
@@ -52,7 +52,7 @@ internal static class FeedBench
                 var message = ring.TryRead();
                 if (message.IsEmpty) break;
                 var read = Stopwatch.GetTimestamp();
-                var outcome = builder.Handle(Wire.Address(message), Clock.Ns(read));
+                var outcome = builder.Handle(message, Clock.Ns(read));
                 var built = Stopwatch.GetTimestamp();
                 ring.Release();
                 stats.Decode.Record(Clock.Ns(built) - Clock.Ns(read));

@@ -309,7 +309,7 @@ internal sealed class MarketFeedHandler : BackgroundService, IDataProvider
     ///     The handler's thread: each message off the wire, in place — decoded, the books updated, released, its changes
     ///     posted — timed; waiting as the policy says.
     /// </summary>
-    private unsafe void RunHandler(SpscByteRing ring, Exchange exchange, BookBuilder builder, ExchangeJournal journal,
+    private void RunHandler(SpscByteRing ring, Exchange exchange, BookBuilder builder, ExchangeJournal journal,
         ExchangeJournal acceleratedJournal, TaskCompletionSource ready)
     {
         var posts = new Posts(this, builder, _feed, journal, acceleratedJournal);
@@ -342,7 +342,7 @@ internal sealed class MarketFeedHandler : BackgroundService, IDataProvider
             spinner.Reset();
             var read = Stopwatch.GetTimestamp();
             var now = Clock.Ns(read);
-            var outcome = builder.Handle(Wire.Address(message), now);
+            var outcome = builder.Handle(message, now); // (read in place, till the ring's released)
             var built = Stopwatch.GetTimestamp();
             ring.Release(); // the message is done with: its changes are the builder's now
             Stats.Handoff.Record(now - builder.MessageTimestamp);

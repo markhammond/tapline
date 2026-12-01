@@ -49,7 +49,7 @@ internal static class Clock
 ///         sweeper trades there — the trades printed at once, the book's change in the next depth update.
 ///     </para>
 /// </summary>
-internal sealed unsafe class Exchange : IDisposable
+internal sealed class Exchange : IDisposable
 {
     public const int Depth = 25;
     private const int MinLevels = 5; // cancels and market orders never thin a side below this
@@ -73,7 +73,7 @@ internal sealed unsafe class Exchange : IDisposable
     private readonly Random _rnd;
 
     private readonly byte[]
-        _scratch = new byte[48 + MaxDirty * Wire.DepthLevelSize]; // a depth update or snapshot, built
+        _scratch = new byte[Wire.DepthSize + MaxDirty * Wire.DepthLevelSize]; // a depth update or snapshot, built
 
     private readonly long[] _markedBid, _markedAsk; // per slot: the price it was marked for (two may share a slot)
     private readonly int[] _stampBid, _stampAsk; // per slot: the generation it was marked dirty in (no scan to dedupe)
@@ -285,12 +285,12 @@ internal sealed unsafe class Exchange : IDisposable
     private void Print(long price, long size, byte aggressor)
     {
         Trades++;
-        var at = _ring.TryClaim(sizeof(Wire.Trade));
+        var at = _ring.TryClaim(Wire.TradeSize);
         if (at.IsEmpty) return; // dropped: the wire is full
         ref var trade = ref MemoryMarshal.AsRef<Wire.Trade>(at);
         trade = default;
         trade.Header.Template = Wire.TradeTemplate;
-        trade.Header.Length = (ushort)sizeof(Wire.Trade);
+        trade.Header.Length = Wire.TradeSize;
         trade.Header.Seq = _seq;
         trade.TradeId = ++_tradeId;
         trade.Price = price;
@@ -347,30 +347,25 @@ internal sealed unsafe class Exchange : IDisposable
     /// </summary>
     private int Build(ushort template, long firstSeq, Level[] levels, int count)
     {
-        fixed (byte* at = _scratch)
+        var length = Wire.DepthSize + count * Wire.DepthLevelSize;
+        ref var depth = ref MemoryMarshal.AsRef<Wire.Depth>(_scratch.AsSpan());
+        depth = default;
+        depth.Header.Template = template;
+        depth.Header.Length = (ushort)length;
+        depth.Header.Seq = _seq;
+        depth.FirstSeq = firstSeq;
+        depth.LastTradeSeq = _lastTradeSeq;
+        depth.Timestamp = Clock.Ns();
+        depth.Count = (ushort)count;
+        var entries = MemoryMarshal.Cast<byte, Wire.DepthLevel>(_scratch.AsSpan(Wire.DepthSize, count * Wire.DepthLevelSize));
+        for (var i = 0; i < entries.Length; i++)
         {
-            ref var depth = ref Wire.At<Wire.Depth>(at);
-            depth = default;
-            depth.Header.Template = template;
-            depth.Header.Seq = _seq;
-            depth.FirstSeq = firstSeq;
-            depth.LastTradeSeq = _lastTradeSeq;
-            depth.Timestamp = Clock.Ns();
-            depth.Count = (ushort)count;
-            var length = sizeof(Wire.Depth) + count * Wire.DepthLevelSize;
-            depth.Header.Length = (ushort)length;
-            var entries = (Wire.DepthLevel*)(at + sizeof(Wire.Depth));
-            for (var i = 0; i < count; i++)
-            {
-                var level = levels[i];
-                entries[i] = default;
-                entries[i].Side = level.Side;
-                entries[i].Price = level.Price;
-                entries[i].Size = _book.Side(level.Side).Size(level.Price);
-            }
-
-            return length;
+            var level = levels[i];
+            entries[i] = new Wire.DepthLevel
+                { Side = level.Side, Price = level.Price, Size = _book.Side(level.Side).Size(level.Price) };
         }
+
+        return length;
     }
 
     private void Publish(int length)

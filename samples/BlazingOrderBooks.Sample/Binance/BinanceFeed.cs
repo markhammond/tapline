@@ -546,11 +546,11 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
     }
 
     /// <summary>
-    ///     One perpetual's topics, books and the state of its streams: the normalizer (Binance's JSON into the wire
-    ///     format, a message at a time, in a pinned scratch buffer), the book builder, and the posts. Touched by the
-    ///     connection's reader alone, but for the flags under the feed's lock.
+    ///     One perpetual's topics, books and the state of its streams: the normalizer (Binance's JSON into the wire's
+    ///     messages, typed, a message at a time, handed to the book builder's entry points), the book builder, and the
+    ///     posts. Touched by the connection's reader alone, but for the flags under the feed's lock.
     /// </summary>
-    private sealed unsafe class Instrument
+    private sealed class Instrument
     {
         private const int MaxLevels = 64, MaxPending = 256;
         private readonly BookBuilder _builder;
@@ -561,8 +561,7 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
         private readonly LastValueSource _micro;
         private readonly TableIngest<Level, long, long> _bookIngest, _acceleratedIngest;
         private readonly (long Seq, long Key, bool Top)[] _pending = new (long, long, bool)[MaxPending];
-        private readonly byte* _scratch;
-        private readonly byte[] _scratchArray = GC.AllocateArray<byte>(64 + 2 * MaxLevels * 2 * Wire.DepthLevelSize, pinned: true);
+        private readonly Wire.DepthLevel[] _levels = new Wire.DepthLevel[2 * MaxLevels * 2]; // a depth update's, or a snapshot's
         private readonly Level[] _snapshotLevels = new Level[4 * MaxLevels];
         private readonly long[] _snapshotSizes = new long[4 * MaxLevels];
         private readonly byte[] _value = new byte[8];
@@ -575,7 +574,6 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
             Info = info;
             StreamUtf8 = Encoding.UTF8.GetBytes(info.StreamName);
             _builder = new BookBuilder(window, 0, stats, info.Tick);
-            fixed (byte* at = _scratchArray) _scratch = at; // (pinned for life)
             var bookFormat = new PayloadFormat
             {
                 KeyLayout = new PayloadLayout(9,
@@ -686,9 +684,7 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
 
             var snapshot = NeedSnapshot;
             var reflected = Reflected(u, transactionMs);
-            var depth = (Wire.Depth*)_scratch;
-            *depth = default;
-            var levels = (Wire.DepthLevel*)(_scratch + sizeof(Wire.Depth));
+            var levels = _levels.AsSpan();
             var n = 0;
             if (snapshot)
             {
@@ -706,13 +702,15 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
             Array.Copy(_newAskPrices, _askPrices, asks);
             Array.Copy(_newAskSizes, _askSizes, asks);
             (_bidCount, _askCount) = (bids, asks);
-            depth->Header.Template = snapshot ? Wire.SnapshotTemplate : Wire.DepthTemplate;
-            depth->Header.Length = (ushort)(sizeof(Wire.Depth) + n * Wire.DepthLevelSize);
-            depth->Header.Seq = ++_seq;
-            depth->FirstSeq = _lastDepthSeq + 1;
-            depth->LastTradeSeq = reflected;
-            depth->Timestamp = transactionMs * 1_000_000;
-            depth->Count = (ushort)n;
+            var depth = new Wire.Depth
+            {
+                Header = new Wire.Header
+                {
+                    Template = snapshot ? Wire.SnapshotTemplate : Wire.DepthTemplate,
+                    Length = (ushort)(Wire.DepthSize + n * Wire.DepthLevelSize), Seq = ++_seq
+                },
+                FirstSeq = _lastDepthSeq + 1, LastTradeSeq = reflected, Timestamp = transactionMs * 1_000_000, Count = (ushort)n
+            };
             _lastDepthSeq = _seq;
             _lastDepthMs = transactionMs;
             _lastDepthU = u;
@@ -722,7 +720,9 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
                 _pendingCount = 0; // what came before the book: nothing to reconcile against
             }
 
-            Handled(_builder.Handle(_scratch, Clock.Ns()));
+            Handled(snapshot
+                ? _builder.OnSnapshot(in depth, levels[..n])
+                : _builder.OnDepth(in depth, levels[..n], Clock.Ns()));
             return eventMs;
         }
 
@@ -742,19 +742,14 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
                 else Skip(ref reader);
 
             if (NeedSnapshot || u <= _lastDepthU) return eventMs; // before the book, or already in it
-            var top = (Wire.Top*)_scratch;
-            *top = default;
-            top->Header.Template = Wire.TopTemplate;
-            top->Header.Length = (ushort)sizeof(Wire.Top);
-            top->Header.Seq = ++_seq;
-            top->BidPrice = bid;
-            top->BidSize = bidSize;
-            top->AskPrice = ask;
-            top->AskSize = askSize;
-            top->Timestamp = timeMs * 1_000_000;
+            var top = new Wire.Top
+            {
+                Header = new Wire.Header { Template = Wire.TopTemplate, Length = Wire.TopSize, Seq = ++_seq },
+                BidPrice = bid, BidSize = bidSize, AskPrice = ask, AskSize = askSize, Timestamp = timeMs * 1_000_000
+            };
             _pendingCount = 0; // (superseded, as in the builder: a top states the top outright)
             Pending(_seq, u, true);
-            Handled(_builder.Handle(_scratch, Clock.Ns()));
+            Handled(_builder.OnTop(in top, Clock.Ns()));
             return eventMs;
         }
 
@@ -782,18 +777,14 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
                 else Skip(ref reader);
 
             if (!market || price <= 0 || quantity <= 0 || NeedSnapshot || timeMs <= _lastDepthMs) return eventMs;
-            var trade = (Wire.Trade*)_scratch;
-            *trade = default;
-            trade->Header.Template = Wire.TradeTemplate;
-            trade->Header.Length = (ushort)sizeof(Wire.Trade);
-            trade->Header.Seq = ++_seq;
-            trade->TradeId = id;
-            trade->Price = price;
-            trade->Size = quantity;
-            trade->Timestamp = timeMs * 1_000_000;
-            trade->Aggressor = buyerMaker ? Level.Ask : Level.Bid; // the buyer the maker: a seller hit the bid
+            var trade = new Wire.Trade
+            {
+                Header = new Wire.Header { Template = Wire.TradeTemplate, Length = Wire.TradeSize, Seq = ++_seq },
+                TradeId = id, Price = price, Size = quantity, Timestamp = timeMs * 1_000_000,
+                Aggressor = buyerMaker ? Level.Ask : Level.Bid // the buyer the maker: a seller hit the bid
+            };
             Pending(_seq, timeMs, false);
-            Handled(_builder.Handle(_scratch, Clock.Ns()));
+            Handled(_builder.OnTrade(in trade, Clock.Ns()));
             return eventMs;
         }
 
@@ -833,7 +824,7 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
         ///     The changes from one side's last levels to its new ones (both best first: <paramref name="sign" /> −1 for
         ///     bids, +1 for asks): a merge — sizes that moved, levels new, and levels no longer shown, gone.
         /// </summary>
-        private static void Diff(Wire.DepthLevel* levels, ref int n, byte side, long[] oldPrices, long[] oldSizes,
+        private static void Diff(Span<Wire.DepthLevel> levels, ref int n, byte side, long[] oldPrices, long[] oldSizes,
             int oldCount, long[] newPrices, long[] newSizes, int newCount, int sign)
         {
             int i = 0, j = 0;
@@ -857,12 +848,9 @@ internal sealed class BinanceFeed : BackgroundService, IDataProvider
             }
         }
 
-        private static void Put(Wire.DepthLevel* levels, ref int n, byte side, long price, long size)
+        private static void Put(Span<Wire.DepthLevel> levels, ref int n, byte side, long price, long size)
         {
-            levels[n] = default;
-            levels[n].Side = side;
-            levels[n].Price = price;
-            levels[n++].Size = size;
+            levels[n++] = new Wire.DepthLevel { Side = side, Price = price, Size = size };
         }
 
         private int ReadLevels(ref Utf8JsonReader reader, long[] prices, long[] sizes)
