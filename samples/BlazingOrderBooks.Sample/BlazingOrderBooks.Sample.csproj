@@ -3,7 +3,7 @@
         <TargetFramework>net10.0</TargetFramework>
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- the feed handler's books and wire: native memory, read in place -->
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks> <!-- the books' ladders (Ladder): native memory, aligned -->
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="../../src/Tapline.BlazorRealtime/Tapline.BlazorRealtime.csproj"/>

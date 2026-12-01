@@ -21,7 +21,9 @@ internal sealed class ChangeSet(int capacity)
 }
 
 /// <summary>
-///     Builds the books from the wire. Decodes each message in place and keeps the <b>authoritative</b> L2 book
+///     Builds the books from the feed's messages, typed (<see cref="OnTrade" />, <see cref="OnTop" />,
+///     <see cref="OnDepth" />, <see cref="OnSnapshot" />: the wire's dispatch reads each in place, <see cref="WireDispatch" />),
+///     and keeps the <b>authoritative</b> L2 book
 ///     (<see cref="Book" />): the depth feed applied as it comes, each update checked against the sequence it should
 ///     follow — a gap, and it waits for a snapshot (the handler asks the exchange for one), applying only depth that
 ///     reaches past the snapshot. Every message leaves its net level changes in <see cref="BookChanges" /> and
@@ -51,7 +53,7 @@ internal sealed class ChangeSet(int capacity)
 ///         arrays, prints in a ring.
 ///     </para>
 /// </summary>
-internal sealed unsafe class BookBuilder : IDisposable
+internal sealed class BookBuilder : IDisposable
 {
     public enum Outcome : byte
     {
@@ -120,28 +122,14 @@ internal sealed unsafe class BookBuilder : IDisposable
         Book.Dispose();
     }
 
-    /// <summary>
-    ///     Handles the message at <paramref name="at" /> (read in place), as of <paramref name="nowNs" />: the books
-    ///     updated, their changes in <see cref="BookChanges" /> and <see cref="AcceleratedChanges" />.
-    /// </summary>
-    public Outcome Handle(byte* at, long nowNs)
+    /// <summary>A message begins: the last one's changes cleared, its sequence noted.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Begin(long seq)
     {
         BookChanges.Count = 0;
         AcceleratedChanges.Count = 0;
         AcceleratedWhole = false;
-        ref var header = ref Wire.At<Wire.Header>(at);
-        MessageSeq = header.Seq;
-        switch (header.Template)
-        {
-            case Wire.TradeTemplate:
-                return OnTrade(ref Wire.At<Wire.Trade>(at), nowNs);
-            case Wire.TopTemplate:
-                return OnTop(ref Wire.At<Wire.Top>(at), nowNs);
-            case Wire.DepthTemplate:
-                return OnDepth(ref Wire.At<Wire.Depth>(at), (Wire.DepthLevel*)(at + sizeof(Wire.Depth)), nowNs);
-            default:
-                return OnSnapshot(ref Wire.At<Wire.Depth>(at), (Wire.DepthLevel*)(at + sizeof(Wire.Depth)));
-        }
+        MessageSeq = seq;
     }
 
     /// <summary>
@@ -181,8 +169,13 @@ internal sealed unsafe class BookBuilder : IDisposable
         return n;
     }
 
-    private Outcome OnTrade(ref Wire.Trade trade, long nowNs)
+    /// <summary>
+    ///     A print, as of <paramref name="nowNs" />: the accelerated book updated, its changes in
+    ///     <see cref="AcceleratedChanges" />.
+    /// </summary>
+    public Outcome OnTrade(in Wire.Trade trade, long nowNs)
     {
+        Begin(trade.Header.Seq);
         Stats.Trades++;
         MessageTimestamp = trade.Timestamp;
         if (_printCount == MaxPrints) // the oldest goes: the overlay is the poorer for it
@@ -222,8 +215,9 @@ internal sealed unsafe class BookBuilder : IDisposable
     ///     The venue's best bid and offer: the accelerated book shows nothing better on either side and each at its size,
     ///     until a depth update reflecting it arrives. Kept with the prints and replayed as they are, in order.
     /// </summary>
-    private Outcome OnTop(ref Wire.Top top, long nowNs)
+    public Outcome OnTop(in Wire.Top top, long nowNs)
     {
+        Begin(top.Header.Seq);
         Stats.Tops++;
         MessageTimestamp = top.Timestamp;
         if (top.BidSize <= 0 || top.AskSize <= 0 || top.BidPrice >= top.AskPrice || !Book.Asks.OnGrid(top.BidPrice) ||
@@ -293,8 +287,13 @@ internal sealed unsafe class BookBuilder : IDisposable
         adjust[slot] = size - ladder.SizeAt(slot);
     }
 
-    private Outcome OnDepth(ref Wire.Depth depth, Wire.DepthLevel* levels, long nowNs)
+    /// <summary>
+    ///     A depth update and its <paramref name="levels" />, as of <paramref name="nowNs" />: the books updated, their
+    ///     changes in <see cref="BookChanges" /> and <see cref="AcceleratedChanges" />.
+    /// </summary>
+    public Outcome OnDepth(in Wire.Depth depth, ReadOnlySpan<Wire.DepthLevel> levels, long nowNs)
     {
+        Begin(depth.Header.Seq);
         Stats.Depths++;
         MessageTimestamp = depth.Timestamp;
         long first = depth.FirstSeq, last = depth.Header.Seq;
@@ -306,7 +305,7 @@ internal sealed unsafe class BookBuilder : IDisposable
             return Outcome.Gap;
         }
 
-        for (var i = 0; i < depth.Count; i++)
+        for (var i = 0; i < levels.Length; i++)
             if (!Book.Asks.OnGrid(levels[i].Price)) // off the venue's grid: the update isn't the venue's book
             {
                 Stats.OffGrid++;
@@ -316,7 +315,7 @@ internal sealed unsafe class BookBuilder : IDisposable
 
         // What the update and the overlay touch, as shown now: the levels whose shown size may move.
         NewMessage();
-        for (var i = 0; i < depth.Count; i++) Mark(levels[i].Side, levels[i].Price);
+        for (var i = 0; i < levels.Length; i++) Mark(levels[i].Side, levels[i].Price);
         for (var i = 0; i < _adjustedCount; i++) Mark(_adjusted[i].Side, _adjusted[i].Price);
         for (var p = Book.Asks.Best; p != Ladder.None && p < _askSweptBelow; p = Book.Asks.Next(p)) Mark(Level.Ask, p);
         for (var p = Book.Bids.Best; p != Ladder.None && p > _bidSweptAbove; p = Book.Bids.Next(p)) Mark(Level.Bid, p);
@@ -325,7 +324,7 @@ internal sealed unsafe class BookBuilder : IDisposable
         // that jumped has nothing of its old self left to move the window past.
         long lost = Book.Lost, recentres = Book.Recentres;
         for (var pass = 0; pass < 2; pass++)
-        for (var i = 0; i < depth.Count; i++)
+        for (var i = 0; i < levels.Length; i++)
         {
             var level = levels[i];
             if (level.Size == 0 != (pass == 0)) continue;
@@ -352,15 +351,16 @@ internal sealed unsafe class BookBuilder : IDisposable
         return Outcome.Depth;
     }
 
-    /// <summary>The whole book, from the recovery channel: the books start over from it.</summary>
-    private Outcome OnSnapshot(ref Wire.Depth snapshot, Wire.DepthLevel* levels)
+    /// <summary>The whole book and its <paramref name="levels" />, from the recovery channel: the books start over from it.</summary>
+    public Outcome OnSnapshot(in Wire.Depth snapshot, ReadOnlySpan<Wire.DepthLevel> levels)
     {
+        Begin(snapshot.Header.Seq);
         Stats.Snapshots++;
         MessageTimestamp = snapshot.Timestamp;
         Book.Clear();
         long lost = Book.Lost, recentres = Book.Recentres;
         var offGrid = false;
-        for (var i = 0; i < snapshot.Count; i++)
+        for (var i = 0; i < levels.Length; i++)
         {
             offGrid |= !Book.Asks.OnGrid(levels[i].Price);
             Book.Side(levels[i].Side).Set(levels[i].Price, levels[i].Size);

@@ -374,13 +374,14 @@ instruments' topics. Messages from every connection are handled one at a time, s
 layouts that a handler reads in place, as this one reads its own wire, with no JSON at all. It would be the endpoint to
 prefer, but it needs an API key; the public JSON streams need none, so the sample parses those, without allocating.
 
-**Normalized into the wire format.** Each WebSocket message is parsed in place with `Utf8JsonReader` — the instrument found
-by comparing the stream name's bytes, prices and sizes parsed straight from their digits into fixed point, no strings or
-objects — and written as one of the sample's own binary messages (`Wire`) into a pinned scratch buffer, which the same
-`BookBuilder` handles. A depth update becomes the changes from the previous one: a merge of the two sorted lists, giving
-the levels whose size moved, the new ones, and the ones it no longer shows (size 0). The first update after subscribing
-or reconnecting is posted whole, as a snapshot. A best bid and offer becomes a `Top` message: the accelerated book shows
-nothing better than either side and each at its size, until a depth update catches up.
+**Normalized into the wire format.** Each WebSocket message is parsed in place with `Utf8JsonReader` — the instrument
+found by comparing the stream name's bytes, prices and sizes parsed straight from their digits into fixed point, no
+strings or objects — and made one of the sample's own messages (`Wire`), typed, which the same `BookBuilder` handles:
+its entry points take the messages themselves, so nothing is encoded to bytes only to be read back. A depth update
+becomes the changes from the previous one: a merge of the two sorted lists, giving the levels whose size moved, the new
+ones, and the ones it no longer shows (size 0). The first update after subscribing or reconnecting is posted whole, as a
+snapshot. A best bid and offer becomes a `Top` message: the accelerated book shows nothing better than either side and
+each at its size, until a depth update catches up.
 
 **Reconciliation is exact where Binance allows it.** A depth update's `u` says which `bookTicker` updates it reflects
 (those numbered no later), so those are dropped from the overlay and only later ones replayed. Prints carry no update
