@@ -1,16 +1,14 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 
 namespace BlazingOrderBooks.Sample;
 
 /// <summary>
-///     One side of an L2 book, the way a feed handler keeps it: a window of the venue's ticks, a size per tick in native
-///     memory, indexed by the tick's low bits (<c>tick &amp; mask</c>: a ring over the window, so moving the window clears
+///     One side of an L2 book, the way a feed handler keeps it: a window of the venue's ticks, a size per tick, indexed by the tick's low bits (<c>tick &amp; mask</c>: a ring over the window, so moving the window clears
 ///     what falls out of it and nothing else moves), and an occupancy bit per tick, so the best level and the next are
 ///     bit scans (TrailingZeroCount, LeadingZeroCount), not walks — with a summary bit per 64 of them, so a scan over an
 ///     empty stretch of a wide window is two or three words, not hundreds. The best is cached besides. Sizes and bits are
-///     64-byte aligned. Nothing is allocated after construction; Dispose frees it. One writer: the thread that owns it.
+///     arrays, allocated once: nothing is allocated after construction. One writer: the thread that owns it.
 ///     <para>
 ///         <b>Prices.</b> Fixed-point longs (the wire's unit, 0.01), indexed by the venue's tick: a tick of 10 (0.10) puts
 ///         adjacent levels in adjacent slots, not ten apart. A price off the tick grid isn't the venue's: callers check
@@ -27,22 +25,21 @@ namespace BlazingOrderBooks.Sample;
 ///         side, and resyncs.
 ///     </para>
 /// </summary>
-internal sealed unsafe class Ladder : IDisposable
+internal sealed class Ladder
 {
     public const long None = long.MinValue;
 
     /// <summary>Levels kept beyond the window: more than a venue's published depth, so in practice never full.</summary>
     public const int OverflowCapacity = 64;
 
-    private readonly ulong* _bits; // a bit per slot: a level there
+    private readonly ulong[] _bits; // a bit per slot: a level there
     private readonly long[] _farPrices = new long[OverflowCapacity], _farSizes = new long[OverflowCapacity]; // best first
     private readonly int _mask, _words, _shift; // shift: log2 of the tick when it's a power of two, else −1
     private readonly int _sign; // +1: the best is the lowest price (asks); −1: the highest (bids)
-    private readonly long* _sizes; // the size at each slot (0: no level)
-    private readonly ulong* _summary; // a bit per word of _bits: a level in it
+    private readonly long[] _sizes; // the size at each slot (0: no level)
+    private readonly ulong[] _summary; // a bit per word of _bits: a level in it
     private readonly long _tick;
     private long _base; // the window, in ticks: base ≤ t < base + Window
-    private bool _disposed;
     private int _farCount, _inWindow;
 
     /// <param name="window">Ticks the window spans: a power of two, 64 or more.</param>
@@ -61,12 +58,9 @@ internal sealed unsafe class Ladder : IDisposable
         _words = window / 64;
         var summaryWords = (_words + 63) / 64;
         _sign = ascending ? 1 : -1;
-        _sizes = (long*)NativeMemory.AlignedAlloc((nuint)window * sizeof(long), 64);
-        _bits = (ulong*)NativeMemory.AlignedAlloc((nuint)_words * sizeof(ulong), 64);
-        _summary = (ulong*)NativeMemory.AlignedAlloc((nuint)summaryWords * sizeof(ulong), 64);
-        NativeMemory.Clear(_sizes, (nuint)window * sizeof(long));
-        NativeMemory.Clear(_bits, (nuint)_words * sizeof(ulong));
-        NativeMemory.Clear(_summary, (nuint)summaryWords * sizeof(ulong));
+        _sizes = new long[window];
+        _bits = new ulong[_words];
+        _summary = new ulong[summaryWords];
         _base = BaseFor(Ticks(around - around % tick));
     }
 
@@ -101,15 +95,6 @@ internal sealed unsafe class Ladder : IDisposable
             var t = _sign > 0 ? WindowAtOrBelow(_base + Window - 1) : WindowAtOrAbove(_base);
             return t == None ? None : t * _tick;
         }
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        NativeMemory.AlignedFree(_sizes);
-        NativeMemory.AlignedFree(_bits);
-        NativeMemory.AlignedFree(_summary);
     }
 
     /// <summary>Whether <paramref name="price" /> is on the venue's tick grid.</summary>
@@ -185,17 +170,17 @@ internal sealed unsafe class Ladder : IDisposable
         {
             t = WindowAtOrAbove(Math.Max(CeilingTicks(price), _base));
             if (t != None) return t * _tick;
-            for (var i = 0; i < _farCount; i++)
-                if (_farPrices[i] >= price)
-                    return _farPrices[i];
+            foreach (var far in _farPrices.AsSpan(0, _farCount))
+                if (far >= price)
+                    return far;
         }
         else
         {
             t = WindowAtOrBelow(Math.Min(FloorTicks(price), _base + Window - 1));
             if (t != None) return t * _tick;
-            for (var i = 0; i < _farCount; i++)
-                if (_farPrices[i] <= price)
-                    return _farPrices[i];
+            foreach (var far in _farPrices.AsSpan(0, _farCount))
+                if (far <= price)
+                    return far;
         }
 
         return None;
@@ -220,9 +205,9 @@ internal sealed unsafe class Ladder : IDisposable
     /// <summary>Every level gone (the window stays where it is: the next level places it).</summary>
     public void Clear()
     {
-        NativeMemory.Clear(_sizes, (nuint)Window * sizeof(long));
-        NativeMemory.Clear(_bits, (nuint)_words * sizeof(ulong));
-        NativeMemory.Clear(_summary, (nuint)((_words + 63) / 64) * sizeof(ulong));
+        Array.Clear(_sizes);
+        Array.Clear(_bits);
+        Array.Clear(_summary);
         _inWindow = _farCount = 0;
         Best = None;
     }
@@ -265,9 +250,10 @@ internal sealed unsafe class Ladder : IDisposable
     private void Toggle(int slot, long price, bool on)
     {
         var w = slot >> 6;
-        var before = _bits[w];
-        _bits[w] = before ^ (1UL << (slot & 63));
-        if (before == 0 || _bits[w] == 0) _summary[w >> 6] ^= 1UL << (w & 63); // the word filled or emptied
+        ref var word = ref _bits[w];
+        var before = word;
+        word = before ^ (1UL << (slot & 63));
+        if (before == 0 || word == 0) _summary[w >> 6] ^= 1UL << (w & 63); // the word filled or emptied
         if (on)
         {
             _inWindow++;
@@ -328,18 +314,17 @@ internal sealed unsafe class Ladder : IDisposable
 
     private long FarSize(long price)
     {
-        for (var i = 0; i < _farCount; i++)
-            if (_farPrices[i] == price)
-                return _farSizes[i];
-        return 0;
+        var i = _farPrices.AsSpan(0, _farCount).IndexOf(price);
+        return i < 0 ? 0 : _farSizes[i];
     }
 
     /// <summary>Sets a level kept aside, in order (best first); full, the worst is lost. Returns the size it had.</summary>
     private long SetFar(long price, long size)
     {
+        var prices = _farPrices.AsSpan(0, _farCount);
         var i = 0;
-        while (i < _farCount && Better(_farPrices[i], price)) i++;
-        if (i < _farCount && _farPrices[i] == price)
+        while (i < prices.Length && Better(prices[i], price)) i++;
+        if (i < prices.Length && prices[i] == price)
         {
             var was = _farSizes[i];
             _farSizes[i] = size;
@@ -364,15 +349,11 @@ internal sealed unsafe class Ladder : IDisposable
 
     private long RemoveFar(long price)
     {
-        for (var i = 0; i < _farCount; i++)
-        {
-            if (_farPrices[i] != price) continue;
-            var was = _farSizes[i];
-            RemoveFarAt(i);
-            return was;
-        }
-
-        return 0;
+        var i = _farPrices.AsSpan(0, _farCount).IndexOf(price);
+        if (i < 0) return 0;
+        var was = _farSizes[i];
+        RemoveFarAt(i);
+        return was;
     }
 
     private void RemoveFarAt(int i)
@@ -470,7 +451,7 @@ internal sealed unsafe class Ladder : IDisposable
 }
 
 /// <summary>Both sides of an L2 book (<see cref="Ladder" />), bids and asks, with the derived prices.</summary>
-internal sealed class L2Book : IDisposable
+internal sealed class L2Book
 {
     public readonly Ladder Asks, Bids;
 
@@ -495,12 +476,6 @@ internal sealed class L2Book : IDisposable
 
     /// <summary>Times either side's window moved.</summary>
     public long Recentres => Bids.Recentres + Asks.Recentres;
-
-    public void Dispose()
-    {
-        Bids.Dispose();
-        Asks.Dispose();
-    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Ladder Side(byte side)

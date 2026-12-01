@@ -443,7 +443,7 @@ by default with more than two processors), `TickSize` (1), `WindowTicks` (16,384
 |---|---|
 | `Exchange.cs` | The simulated venue: zero-intelligence order flow, trade prints, conflated depth, snapshots |
 | `FeedWire.cs` | The binary messages (fixed layouts), read in place from Tapline's `SpscByteRing` |
-| `Ladder.cs` | One side of the book: a tick-indexed window in aligned native memory, with occupancy bitmaps, following the touch; far levels kept aside |
+| `Ladder.cs` | One side of the book: a tick-indexed window of sizes, with occupancy bitmaps, following the touch; far levels kept aside |
 | `BookBuilder.cs` | Decodes the feeds, keeps the authoritative and accelerated books, detects gaps, gathers changes |
 | `MarketFeedHandler.cs` | The `market` data provider: threads, topics, epochs, posts, snapshots, faults |
 | `Market.cs` | `Level`, the book's fold and error policy (WebAssembly, with C# equivalents), formats, `BookFeed` |

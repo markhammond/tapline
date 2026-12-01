@@ -53,7 +53,7 @@ internal sealed class ChangeSet(int capacity)
 ///         arrays, prints in a ring.
 ///     </para>
 /// </summary>
-internal sealed class BookBuilder : IDisposable
+internal sealed class BookBuilder
 {
     public enum Outcome : byte
     {
@@ -116,11 +116,6 @@ internal sealed class BookBuilder : IDisposable
 
     /// <summary>The exchange's timestamp on the message last handled.</summary>
     public long MessageTimestamp { get; private set; }
-
-    public void Dispose()
-    {
-        Book.Dispose();
-    }
 
     /// <summary>A message begins: the last one's changes cleared, its sequence noted.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
