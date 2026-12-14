@@ -791,7 +791,9 @@ public sealed class PracticeStore : IAsyncDisposable
     ///     A class's schedule: the newest activities at the class's sites, and its GP's own visits wherever
     ///     (<c>Practice:FeedRows</c>, 300 by default), as its policy shows them, each saying why its patient is disclosed.
     ///     Newest by the view's key: a view refuses a <c>LIMIT</c> whose <c>ORDER BY</c> leaves its key out, since ties
-    ///     would let the input's order choose its rows. No clock in it, so a refresh that only moves the clock reads no row
+    ///     would let the input's order choose its rows. Then by the acks' own keys: an activity has one acknowledgement at
+    ///     most, and one first reading, but no key the catalog holds says so, and without them its rows aren't totally
+    ///     ordered (ChalkQL's <c>TotalOrdering</c>). No clock in it, so a refresh that only moves the clock reads no row
     ///     again. Reception's and the manager's are need to know (the manager's, the appointments alone); a GP's, care for
     ///     the visits they attend, emergency for the patients whose record they broke the glass for, need to know for the
     ///     rest of their site.
@@ -824,7 +826,7 @@ public sealed class PracticeStore : IAsyncDisposable
 
     private string Newest(string basis, string? where = null)
     {
-        return $"{ScheduleColumns}, {basis} AS basis {ScheduleFrom}{(where is null ? "" : $" WHERE {where}")} ORDER BY a.seq DESC LIMIT {_feedRows}";
+        return $"{ScheduleColumns}, {basis} AS basis {ScheduleFrom}{(where is null ? "" : $" WHERE {where}")} ORDER BY a.seq DESC, g.seq, f.seq LIMIT {_feedRows}";
     }
 
     public async ValueTask DisposeAsync()
