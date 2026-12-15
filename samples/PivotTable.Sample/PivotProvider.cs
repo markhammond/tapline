@@ -1154,10 +1154,14 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
                 8) // quantities, balances, a hedge's PnL: DECIMAL(28,8); prices, rates, a client's PnL: DOUBLE
             .AddTable("time_zones", TimeZones.Offsets, out var zones,
                 t => t.OrderedBy(x => x.Zone).ThenBy(x => x.Starts)) // the application's: fixed
-            .AddTable("ccy", Desk.Ccys, out var ccys, t => t.OrderedBy(x => x.CcyId))
-            .AddTable("instrument", Desk.Instruments, out var instruments, t => t.OrderedBy(x => x.InstrumentId))
-            .AddTable("cpty", Array.Empty<Cpty>(), out var cptys, t => t.OrderedBy(x => x.CptyId))
-            .AddTable("account", Array.Empty<Account>(), out var accounts, t => t.OrderedBy(x => x.AccountId))
+            .AddTable("ccy", Desk.Ccys, out var ccys,
+                t => t.OrderedBy(x => x.CcyId).UniqueKey(x => x.CcyId))
+            .AddTable("instrument", Desk.Instruments, out var instruments,
+                t => t.OrderedBy(x => x.InstrumentId).UniqueKey(x => x.InstrumentId))
+            .AddTable("cpty", Array.Empty<Cpty>(), out var cptys,
+                t => t.OrderedBy(x => x.CptyId).UniqueKey(x => x.CptyId))
+            .AddTable("account", Array.Empty<Account>(), out var accounts,
+                t => t.OrderedBy(x => x.AccountId).UniqueKey(x => x.AccountId))
             // The ledger and the hedges, append-only: each row as it happened.
             .AddTable("posting", Array.Empty<Posting>(), out var postings,
                 t => t.OrderedBy(x => x.UpdateTime).ArrayPool(pools.Postings.Pool))
@@ -1171,7 +1175,7 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
                 t => t.OrderedBy(x => x.UpdateTime).UniqueIndex(x => x.AccountId, x => x.Channel, x => x.UpdateTime)
                     .ArrayPool(pools.Risk.Pool))
             .AddTable("fills", Array.Empty<HedgeFill>(), out var fills,
-                t => t.OrderedBy(x => x.UpdateTime).ArrayPool(pools.Fills.Pool))
+                t => t.OrderedBy(x => x.UpdateTime).UniqueKey(x => x.FillId).ArrayPool(pools.Fills.Pool))
             // The marks, by time; and by instrument, then time — and indexed by time: the house's drawdown reads the last
             // hours' marks, a range, not every day kept.
             .AddTable("marks", Array.Empty<Mark>(), out var marks,
