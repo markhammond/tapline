@@ -615,14 +615,15 @@ public sealed class PracticeStore : IAsyncDisposable
 
     /// <summary>
     ///     A manager's figures by the hour, at each of their sites, over the last twelve (this one too): who was checked in,
-    ///     called in and seen, and the mean wait of those called. No protected column: no floor.
+    ///     called in and seen, and the mean wait of those called, in whole seconds (an average is a decimal: cast, it
+    ///     rounds). No protected column: no floor.
     /// </summary>
     public const string StatsHours = """
                                      SELECT site_id, FLOOR(occurred_at TO HOUR) AS hour_start,
                                             COUNT(*) FILTER (WHERE kind = 'arrived') AS arrivals,
                                             COUNT(*) FILTER (WHERE kind = 'called') AS called_in,
                                             COUNT(*) FILTER (WHERE kind = 'seen') AS seen,
-                                            AVG(waited) FILTER (WHERE kind = 'called') AS mean_wait
+                                            CAST(AVG(waited) FILTER (WHERE kind = 'called') AS BIGINT) AS mean_wait
                                      FROM activities
                                      WHERE occurred_at >= FLOOR(CURRENT_TIMESTAMP TO HOUR) - INTERVAL '11' HOUR
                                      GROUP BY site_id, FLOOR(occurred_at TO HOUR)
