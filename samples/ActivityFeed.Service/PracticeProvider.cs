@@ -3234,18 +3234,31 @@ public sealed class PracticeProvider : BackgroundService, IDataProvider
         var (gp, reception, manager) = (People.Staff.First(p => p.Role == Role.Clinician),
             People.Staff.First(p => p.Role == Role.Reception), People.Staff.First(p => p.Role == Role.Manager));
         int[] emergency = [People.Patients[0].Id];
-        foreach (var (sql, principal) in new[]
+        string[] seq = ["seq"];
+        foreach (var (sql, principal, key) in new[]
                  {
-                     (store.GpSchedule, store.Policy.ForClass(gp)), (store.GpSections, store.Policy.ForClass(gp)),
-                     (store.GpScheduleInEmergency, store.Policy.ForClass(gp, emergency)),
-                     (store.GpSectionsInEmergency, store.Policy.ForClass(gp, emergency)),
-                     (store.ReceptionSchedule, store.Policy.ForClass(reception)),
-                     (store.ManagerSchedule, store.Policy.ForClass(manager)),
-                     (PracticeStore.ScreenFeed, store.Policy.ForClass(People.Screens[0])),
-                     (PracticeStore.StatsHours, store.Policy.ForClass(manager)),
-                     (PracticeStore.StatsReasons, store.Policy.ForClass(manager))
+                     (store.GpSchedule, store.Policy.ForClass(gp), seq), (store.GpSections, store.Policy.ForClass(gp), seq),
+                     (store.GpScheduleInEmergency, store.Policy.ForClass(gp, emergency), seq),
+                     (store.GpSectionsInEmergency, store.Policy.ForClass(gp, emergency), seq),
+                     (store.ReceptionSchedule, store.Policy.ForClass(reception), seq),
+                     (store.ManagerSchedule, store.Policy.ForClass(manager), seq),
+                     (PracticeStore.ScreenFeed, store.Policy.ForClass(People.Screens[0]), seq),
+                     (PracticeStore.StatsHours, store.Policy.ForClass(manager), StatsHoursKey),
+                     (PracticeStore.StatsReasons, store.Policy.ForClass(manager), StatsReasonsKey)
                  })
-            await ShapedAsync(store, sql, principal, stop);
+            await ShapedAsync(store, sql, principal, key, stop);
+    }
+
+    private static readonly string[] StatsHoursKey = ["site_id", "hour_start"], StatsReasonsKey = ["site_id"];
+
+    /// <summary>
+    ///     How a view's statement is prepared: read by the view's key, and refused unless its rows are totally ordered — a
+    ///     tie a <c>LIMIT</c> could cut, a <c>ROW_NUMBER</c> or an aggregate with no order, would let two runs disagree
+    ///     (ChalkQL's <c>TotalOrdering</c>, judged on rows alone for a result read by key).
+    /// </summary>
+    private static Chalk.Client.PrepareOptions ViewStatement(string[] key)
+    {
+        return new Chalk.Client.PrepareOptions { TotalOrdering = Chalk.Client.TotalOrderingPolicy.Require, ResultKey = key };
     }
 
     /// <summary>
@@ -3255,13 +3268,13 @@ public sealed class PracticeProvider : BackgroundService, IDataProvider
     ///     role, the manager's too, and the policy lets a manager only count a section's reason: such a plan is refused.
     /// </summary>
     private async Task<EntitledQuery> ShapedAsync(PracticeStore store, string sql,
-        Chalk.Entitlements.Tenancy.TenancyPrincipal principal, CancellationToken stop)
+        Chalk.Entitlements.Tenancy.TenancyPrincipal principal, string[] key, CancellationToken stop)
     {
         var open = store.Entitlements.Explain(principal).Where(g => g.Grants > 0).Select(g => g.List).Distinct().ToArray();
         var shape = store.Entitlements.Bind(principal).Shape(open);
         if (_shaped.TryGetValue((sql, shape.CanonicalHash), out var query)) return query;
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        _shaped[(sql, shape.CanonicalHash)] = query = await store.Entitled.PrepareAsync(sql, shape, ct: stop);
+        _shaped[(sql, shape.CanonicalHash)] = query = await store.Entitled.PrepareAsync(sql, shape, ViewStatement(key), stop);
         _log.LogInformation("Practice: a statement prepared for the shape of {Lists} in {Ms:F0} ms (plan {Plan:x16})",
             string.Join(", ", open), System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, query.PlanDigest);
         return query;
@@ -3295,11 +3308,11 @@ public sealed class PracticeProvider : BackgroundService, IDataProvider
         try
         {
             views.Add(await FeedView<FeedRow>.MakeAsync(store, $"class {key}: schedule", schedule.Sql,
-                await ShapedAsync(store, schedule.Sql, principal, stop), grants, ["seq"],
+                await ShapedAsync(store, schedule.Sql, principal, ["seq"], stop), grants, ["seq"],
                 s => Rows.FeedMapper(new FeedColumns(s)), _viewPolicy, _log, stop, parameters: schedule.Parameters));
             if (sections is not null) // (reception and the manager read no section: the policy admits none)
                 views.Add(await FeedView<FeedRow>.MakeAsync(store, $"class {key}: sections", sections.Sql,
-                    await ShapedAsync(store, sections.Sql, principal, stop), grants, ["seq"],
+                    await ShapedAsync(store, sections.Sql, principal, ["seq"], stop), grants, ["seq"],
                     s => Rows.FeedMapper(new FeedColumns(s)), _viewPolicy, _log, stop, parameters: sections.Parameters));
         }
         catch
@@ -3347,10 +3360,10 @@ public sealed class PracticeProvider : BackgroundService, IDataProvider
         try
         {
             views.Add(await FeedView<StatsRow>.MakeAsync(store, $"stats {key}: by the hour", PracticeStore.StatsHours,
-                await ShapedAsync(store, PracticeStore.StatsHours, principal, stop), grants, ["site_id", "hour_start"],
+                await ShapedAsync(store, PracticeStore.StatsHours, principal, StatsHoursKey, stop), grants, StatsHoursKey,
                 s => Rows.StatsMapper(new StatsColumns(s)), _viewPolicy, _log, stop));
             views.Add(await FeedView<StatsRow>.MakeAsync(store, $"stats {key}: by reason", PracticeStore.StatsReasons,
-                await ShapedAsync(store, PracticeStore.StatsReasons, principal, stop), grants, ["site_id"],
+                await ShapedAsync(store, PracticeStore.StatsReasons, principal, StatsReasonsKey, stop), grants, StatsReasonsKey,
                 s => Rows.StatsMapper(new StatsColumns(s)), _viewPolicy, _log, stop));
         }
         catch
@@ -3395,7 +3408,8 @@ public sealed class PracticeProvider : BackgroundService, IDataProvider
 
         var sql = PracticeStore.NotifyFeed(shard);
         var view = await FeedView<NotifyRow>.MakeAsync(store, $"notify {shard}", sql,
-            await store.Entitled.PrepareAsync(sql, store.Entitlements.Bind(store.Policy.ForDispatcher()), ct: stop), null, ["seq"],
+            await store.Entitled.PrepareAsync(sql, store.Entitlements.Bind(store.Policy.ForDispatcher()), ViewStatement(["seq"]), stop), null,
+            ["seq"],
             s => Rows.NotifyMapper(new NotifyColumns(s)), _viewPolicy, _log, stop, ViewVersions.Every, NotifyBacklog);
         var table = new Table<FeedKey, NotifyRow>($"notify:{shard}", HomeLog) { Format = Formats.Notify };
         var notify = new NotifyFeed
@@ -3436,7 +3450,7 @@ public sealed class PracticeProvider : BackgroundService, IDataProvider
 
         var principal = store.Policy.ForClass(person);
         var view = await FeedView<ScreenRow>.MakeAsync(store, $"screen {site.Name}", PracticeStore.ScreenFeed,
-            await ShapedAsync(store, PracticeStore.ScreenFeed, principal, stop), store.Entitlements.Bind(principal), ["seq"],
+            await ShapedAsync(store, PracticeStore.ScreenFeed, principal, ["seq"], stop), store.Entitlements.Bind(principal), ["seq"],
             s => Rows.ScreenMapper(new FeedColumns(s)), _viewPolicy, _log, stop);
         var table = new Table<FeedKey, ScreenRow>($"screen:{site.Name.ToLowerInvariant()}", HomeLog)
             { Format = Formats.Screen };

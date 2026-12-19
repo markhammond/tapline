@@ -123,6 +123,7 @@ public sealed class ChalkScopes<TKey, TRow> : IGridScopes<TKey, TRow> where TKey
             new ViewOptions<TKey, long>
             {
                 Key = [_rows.KeyColumn],
+                Prepare = new PrepareOptions { TotalOrdering = TotalOrderingPolicy.Require }, // (refused unless its rows are totally ordered: two runs agree)
                 Map = static (in ViewRow row, out TKey key, out long seen) =>
                 {
                     key = ChalkRows<TKey, TRow>.KeyFrom(row, 0);

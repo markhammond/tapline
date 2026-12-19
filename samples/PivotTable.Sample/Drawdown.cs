@@ -540,6 +540,7 @@ internal sealed class Drawdown(
         return new ViewOptions<LiveKey, LiveRow>
         {
             Key = ["kind", "key_ts"],
+            Prepare = new PrepareOptions { TotalOrdering = TotalOrderingPolicy.Require }, // (refused unless its rows are totally ordered: two runs agree)
             Map = MapLive,
             RowHash = RowHash.Of,
             Exactness = ViewExactness.EqualUpToRounding, // (its figures summed as DOUBLE: kept to the cent)

@@ -609,8 +609,7 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
     {
         try
         {
-            var query = await engine.PrepareAsync(sql, new PrepareOptions { IncludePlanText = true },
-                _stopping); // (its plan's text: the page shows it)
+            var query = await PrepareJudgedAsync(engine, sql, _stopping); // (its plan's text: the page shows it)
             lock (_gate)
             {
                 if (_plans.TryAdd(sql, query))
@@ -629,6 +628,58 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
             {
                 _preparing.Remove(sql);
             }
+        }
+    }
+
+    /// <summary>
+    ///     A pivot's statement prepared as its view reads it — by its cell, <c>row_key</c> and <c>column_key</c> — and judged
+    ///     for total ordering (ChalkQL's <c>TotalOrdering</c>, <c>Report</c>): what could let two runs answer different cells,
+    ///     the page shows as a warning (<see cref="OrderingWarningsOf" />). A statement without both columns is prepared
+    ///     unjudged, for the page's own word on what a pivot answers.
+    /// </summary>
+    private static async Task<PreparedQuery> PrepareJudgedAsync(ChalkEngine engine, string sql, CancellationToken ct)
+    {
+        try
+        {
+            return await engine.PrepareAsync(sql, new PrepareOptions
+            {
+                IncludePlanText = true, TotalOrdering = TotalOrderingPolicy.Report, ResultKey = ["row_key", "column_key"]
+            }, ct);
+        }
+        catch (ArgumentException e) when (e.ParamName == "options" && e.Message.StartsWith("PrepareOptions.ResultKey", StringComparison.Ordinal))
+        {
+            return await engine.PrepareAsync(sql, new PrepareOptions { IncludePlanText = true }, ct);
+        }
+    }
+
+    /// <summary>
+    ///     What could let a pivot's statement answer different cells from one run to the next, by its topic's name: each a
+    ///     line for the page — a tie its <c>LIMIT</c> could cut, a window or an aggregate with no order. None for a statement
+    ///     totally ordered, or not held.
+    /// </summary>
+    public IReadOnlyList<string> OrderingWarningsOf(string topic)
+    {
+        PreparedQuery query;
+        lock (_gate)
+        {
+            if (_topics.Values.FirstOrDefault(t => t.Name == topic) is { } held) query = held.Query;
+            else return [];
+        }
+
+        if (query.TotalOrdering is not { Rows: false } judged) return [];
+        return [.. judged.Reasons.Select(Warning).OfType<string>()];
+
+        static string? Warning(TotalOrderingReason r)
+        {
+            var over = r.Columns.Count == 0 ? "" : $" ({string.Join(", ", r.Columns)})";
+            return r.Kind switch
+            {
+                TotalOrderingReasons.UnorderedRowLimit => $"{r.Operator} with no ORDER BY: which rows it keeps is left to chance.",
+                TotalOrderingReasons.TiedRowLimit => $"{r.Operator} after an ORDER BY with ties{over}: rows tied where it cuts may change places.",
+                TotalOrderingReasons.TiedWindow => $"{r.Operator} over rows that tie{over}: tied rows may be numbered either way.",
+                TotalOrderingReasons.UnorderedAggregate => $"{r.Operator} with no order: its result may come in a different order.",
+                _ => null // (an order only, which a pivot's cells don't have)
+            };
         }
     }
 
@@ -2162,7 +2213,7 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
     private async Task Replan(ChalkEngine engine, Topic topic, CancellationToken ct)
     {
         var stale = topic.Query;
-        var fresh = await engine.PrepareAsync(topic.Sql, new PrepareOptions { IncludePlanText = true }, ct);
+        var fresh = await PrepareJudgedAsync(engine, topic.Sql, ct);
         Interlocked.Increment(ref _prepared);
         lock (_gate)
         {
