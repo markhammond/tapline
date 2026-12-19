@@ -406,6 +406,18 @@
     </div>
 }
 @if (_status.Length > 0) { <p class="status">@_status</p> }
+@* What could let the statement answer different cells from one run to the next: ChalkQL's word on its ordering. The pivot
+   runs; the page says where it could waver. *@
+@if (_topic is not null && Provider.OrderingWarningsOf(_topic) is { Count: > 0 } wavering)
+{
+    <div class="ordering" role="note">
+        <strong>Warning:</strong> this statement's cells may differ from one run to the next.
+        <ul>
+            @foreach (var line in wavering) { <li>@line</li> }
+        </ul>
+        Add columns to its <code>ORDER BY</code> until no two rows tie, such as a table's key.
+    </div>
+}
 @* The SQL, collapsible (this browser remembers which): the statement — written from the fields, or yours — and the plan
    ChalkQL prepared for it, physical or logical. *@
 <details class="sql" open="@_sqlOpen">

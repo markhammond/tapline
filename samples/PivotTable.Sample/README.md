@@ -194,7 +194,8 @@ The same pivots stream to .NET clients over MagicOnion (gRPC) on a third port, `
 - **The note under the grid is the setting:** the unit amounts are shown in, the reporting currency (any G10 currency),
   and when the trading day ends (a cutoff on the hour, in a time zone: 17:00 in New York, say).
 - **Requested pivot query details:** the SQL the fields make and the values it binds, which you can edit and apply, and
-  the plan ChalkQL prepared for it.
+  the plan ChalkQL prepared for it. A statement whose cells could differ from one run to the next (a `LIMIT` cutting
+  between ties, a `ROW_NUMBER` over ties) still runs, with a warning above saying where: ChalkQL's total-ordering check.
 - **IVM (experimental)** and **Low jitter,** switches under the grid, both on by default: the pivot maintained
   incrementally rather than recomputed (above), and a new plan built beside the old one and swapped in at an update, so
   no update computes the view from nothing.

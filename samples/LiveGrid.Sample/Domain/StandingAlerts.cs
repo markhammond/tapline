@@ -889,6 +889,7 @@ internal sealed class AlertView : IAsyncDisposable, IViewSink<Guid, long>
         var view = await engine.MaterializeAsync(spec.Sql(), new ViewOptions<Guid, long>
         {
             Key = ["id"],
+            Prepare = new PrepareOptions { TotalOrdering = TotalOrderingPolicy.Require }, // (refused unless its rows are totally ordered: two runs agree)
             LocalJoinMaxRows = StandingViews.DefaultLocalJoinMaxRows,
             Map = Map,
             StateBudget = budget,
