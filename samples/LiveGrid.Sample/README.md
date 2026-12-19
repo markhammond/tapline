@@ -12,7 +12,7 @@ Its memory use is disciplined, and its footprint light. The provider keeps no co
 has sent that the database hasn't landed, and the windows, filters and fills its readers hold, which the stream keeps
 current, so the database is read for the rows a reader moves to, not again for every change. Each session's share is
 counted against a budget of 64 MB, shown above the grid, and each read is held to a memory budget of its own and stopped
-after 5 s.
+after 5 s waiting on the database.
 
 ```bash
 dotnet run --project samples/LiveGrid.Sample
@@ -139,10 +139,10 @@ otherwise write by hand:
 - **Cells written on the page, as .NET writes them.** Columns take .NET format strings, as QuickGrid's do, applied by
   the page in the culture the grid renders in: the server never makes text, and the page's formatting is held to
   .NET's own output, in 27 cultures, by the tests.
-- **Reads bounded, refusals saying why.** Each read is one statement bound by its `LIMIT`, stopped after 5 s (by
-  ChalkQL, and by PostgreSQL's `statement_timeout`), within a memory budget the host sets for each reader
-  (`GridOptions.MaxReadBytes`, `--read-memory`), counted as the source takes it, never estimated. A read past either is
-  refused, the reason shown above the grid and its rows kept as they were.
+- **Reads bounded, refusals saying why.** Each read is one statement bound by its `LIMIT`, stopped after 5 s waiting on
+  PostgreSQL (ChalkQL's `QueryTimeout`, and PostgreSQL's `statement_timeout`), within a memory budget the host sets for
+  each reader (`GridOptions.MaxReadBytes`, `--read-memory`), counted as the source takes it, never estimated. A read past
+  either is refused, the reason shown above the grid and its rows kept as they were.
 - **A session's memory, accounted.** What the provider keeps for each grid's session (its kept windows, its filter's
   standing views, its open orders' fills) is counted against a budget of 64 MB a session; the chip above the grid shows
   it, and its tooltip the parts, and the provider's own, every session's.
@@ -296,8 +296,8 @@ before the keys and indexes are built.
   database's pages, and keeps it over the tail as two standing views, maintained incrementally.
 - **Your place kept.** Change the sort or a filter while held, and the grid stays where you were: about the first row
   in view, where it sorts in the new view, whether it passes or not. At the live top, it stays live.
-- **A time limit, and a budget.** A read past 5 s or past its memory budget is refused; the page says why above the
-  grid and keeps its rows as they were.
+- **A time limit, and a budget.** A read waiting on the database past 5 s, or past its memory budget, is refused; the
+  page says why above the grid and keeps its rows as they were.
 
 **Live**
 
