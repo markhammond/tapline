@@ -15,7 +15,7 @@ var source = new StoreAndStream<long, Order, DateTime>(
     new ChalkScopes<long, Order>(engine, tail, rows));
 ```
 
-It takes ChalkQL 0.6.3. ChalkQL's planner runs in a Java 21 sidecar it starts itself.
+It takes ChalkQL 0.9.0. ChalkQL's planner runs in a Java 21 sidecar it starts itself.
 
 ## License
 
