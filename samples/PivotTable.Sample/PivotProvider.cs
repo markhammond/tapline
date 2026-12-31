@@ -1221,10 +1221,11 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
                 t => t.OrderedBy(x => x.JournalId).UniqueKey(x => x.JournalId).Index(x => x.AccountId, x => x.UpdateTime)
                     .ArrayPool(pools.Journal.Pool))
             // A position's rows, by account, channel and time — unique: a position changes once at a time (a window over a
-            // position's rows, LAG say, is maintained over a unique order).
+            // position's rows, LAG say, is maintained over a unique order). The key is declared as well as the index: a
+            // view required to be totally ordered, the house's drawdown, is judged by keys.
             .AddTable("position_risk", Array.Empty<PositionRisk>(), out var positionRisk,
-                t => t.OrderedBy(x => x.UpdateTime).UniqueIndex(x => x.AccountId, x => x.Channel, x => x.UpdateTime)
-                    .ArrayPool(pools.Risk.Pool))
+                t => t.OrderedBy(x => x.UpdateTime).UniqueKey(x => x.AccountId, x => x.Channel, x => x.UpdateTime)
+                    .UniqueIndex(x => x.AccountId, x => x.Channel, x => x.UpdateTime).ArrayPool(pools.Risk.Pool))
             .AddTable("fills", Array.Empty<HedgeFill>(), out var fills,
                 t => t.OrderedBy(x => x.UpdateTime).UniqueKey(x => x.FillId).ArrayPool(pools.Fills.Pool))
             // The marks, by time; and by instrument, then time — and indexed by time: the house's drawdown reads the last
