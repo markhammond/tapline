@@ -316,10 +316,11 @@ Options (`--help` lists them all):
 - `PivotCriteria.cs`: the page's fields, the statement they make, and the body of `trading_days`.
 - `PivotProvider.cs`, `PivotProvider.Shell.cs`: the `pivot` service's provider: step 1, ChalkQL's tables, each pivot run
   as what it reads changes, its posts and checksums; and a pivot whose cells carry Show as forms.
+- `Tables.cs`: the brokerage's tables as ChalkQL has them: their keys, orders and indexes.
 - `Drawdown.cs`: the drawdown gauge's two statements, and what it publishes.
 - `PivotService.cs`: the pivot for clients of the stream (`IPivotService`).
 - `Components/PivotExplorer.razor`, `wwwroot/pivot.js`: the page, and the grid.
 - `Program.cs`: the app on 5900, its ops endpoints on 5901, and the stream on 5902.
 - `../PivotTable.Contracts`: `IPivotService`, a pivot's shape, its cells, and Show as.
 - `../PivotTable.Headless`: the console client.
-- `../../tests/PivotTable.Tests`: the sample's tests (`dotnet run --project tests/PivotTable.Tests`).
+- `../../tests/PivotTable.Tests`: the sample's tests (`dotnet run --project tests/PivotTable.Tests`; the drawdown's needs a Java 21 runtime).

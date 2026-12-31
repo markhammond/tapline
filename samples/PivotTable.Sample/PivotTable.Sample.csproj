@@ -9,6 +9,9 @@
         <NoWarn>$(NoWarn);CHALK003</NoWarn>
     </PropertyGroup>
     <ItemGroup>
+        <InternalsVisibleTo Include="PivotTable.Tests"/>
+    </ItemGroup>
+    <ItemGroup>
         <ProjectReference Include="../../src/Tapline.BlazorRealtime/Tapline.BlazorRealtime.csproj" />
         <ProjectReference Include="../../src/Tapline.MagicOnion.Server/Tapline.MagicOnion.Server.csproj"/>
         <ProjectReference Include="../PivotTable.Contracts/PivotTable.Contracts.csproj"/>

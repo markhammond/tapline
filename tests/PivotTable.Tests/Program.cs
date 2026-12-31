@@ -1,6 +1,7 @@
 // The pivot sample's tests: the percentages its data provider derives for the cells a pivot streams (PivotTable.Contracts,
 // ShowAs.cs: Show as), against a reference — a fixture made by make-fixture.mjs, with the derivation the page had before
-// the provider took it over (of what's shown). Run: dotnet run --project tests/PivotTable.Tests
+// the provider took it over (of what's shown) — and the house's drawdown, its view made as the page has it (DrawdownTests.cs;
+// ChalkQL's planner needs a Java 21 runtime). Run: dotnet run --project tests/PivotTable.Tests
 
 using System.Buffers.Binary;
 using System.Text.Json;
@@ -14,6 +15,7 @@ var tests = new (string Name, Action Run)[]
     ("Show as: the extras a pivot asks for, in the order its cells carry them", Extras),
     ("Show as: every percentage of what's shown in the fixture's layouts, derived as the reference does", Fixture),
     ("Show as: a percentage of the market, of the market's total; of what's shown, of the pivot's own", Market),
+    ("Drawdown: its live view kept incrementally over the sample's own tables, its figures as worked out by hand", DrawdownTests.LiveView),
 };
 
 var failed = 0;
