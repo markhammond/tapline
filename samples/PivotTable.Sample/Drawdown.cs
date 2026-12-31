@@ -535,7 +535,8 @@ internal sealed class Drawdown(
         return await engine.MaterializeAsync(LiveSql, Options(ViewMaintenance.Recompute, trigger), ct);
     }
 
-    private static ViewOptions<LiveKey, LiveRow> Options(ViewMaintenance maintenance, double? trigger)
+    /// <summary>The view's options (a test's too: it makes the view as the page has it).</summary>
+    internal static ViewOptions<LiveKey, LiveRow> Options(ViewMaintenance maintenance, double? trigger)
     {
         return new ViewOptions<LiveKey, LiveRow>
         {
@@ -709,7 +710,7 @@ internal sealed class Drawdown(
     }
 
     /// <summary>A row's key: its kind (0 now, 1 an episode) and, for an episode, when it started.</summary>
-    private struct LiveKey : IEquatable<LiveKey>
+    internal struct LiveKey : IEquatable<LiveKey>
     {
         public long Kind, Ts;
 
@@ -730,7 +731,7 @@ internal sealed class Drawdown(
     }
 
     /// <summary>A row: its point's time (an episode's last), its breach's start, its figures in cents, breached or not.</summary>
-    private struct LiveRow
+    internal struct LiveRow
     {
         public long Ts, Started, Equity, Capital, Peak, Drawdown;
         public byte Breached;

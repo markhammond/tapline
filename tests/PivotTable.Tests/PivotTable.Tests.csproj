@@ -5,9 +5,11 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <LangVersion>latest</LangVersion>
+        <NoWarn>$(NoWarn);CHALK003</NoWarn>
     </PropertyGroup>
     <ItemGroup>
         <ProjectReference Include="../../samples/PivotTable.Contracts/PivotTable.Contracts.csproj"/>
+        <ProjectReference Include="../../samples/PivotTable.Sample/PivotTable.Sample.csproj"/>
     </ItemGroup>
     <ItemGroup>
         <!-- what the page derives, made by make-fixture.mjs with the page's own code (node tests/PivotTable.Tests/make-fixture.mjs) -->
