@@ -337,7 +337,7 @@ internal sealed class FeedView<TRow> : IAsyncDisposable where TRow : unmanaged
         return await store.Engine.MaterializeAsync(query.Query, new ViewOptions<FeedKey, TRow>
         {
             Key = key, Map = map, RowHash = RowHash.Of, // (the view's checksum: Tapline's, of the rows it holds)
-            Maintenance = maintenance, LocalJoinMaxRows = StandingViews.DefaultLocalJoinMaxRows, Context = grants,
+            Maintenance = maintenance, Context = grants,
             Parameters = parameters,
             PlanSwap = maintenance == ViewMaintenance.Incremental ? swap : ViewPlanSwap.AtNextUpdate,
             Versions = versions.Versions, MaxBacklog = versions.MaxBacklog

@@ -547,7 +547,6 @@ internal sealed class Drawdown(
             Exactness = ViewExactness.EqualUpToRounding, // (its figures summed as DOUBLE: kept to the cent)
             Maintenance = maintenance,
             PlanSwap = maintenance == ViewMaintenance.Incremental ? ViewPlanSwap.LowJitter : ViewPlanSwap.AtNextUpdate,
-            LocalJoinMaxRows = StandingViews.DefaultLocalJoinMaxRows, // (every table in process)
             StateBudget = 1L << 30, // (~300 MB kept incrementally; a new plan built beside it isn't counted)
             Parameters = Level(trigger),
             Rebindable = [new RebindableParameter("trigger_level")]

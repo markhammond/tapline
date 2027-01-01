@@ -129,7 +129,6 @@ public sealed class ChalkScopes<TKey, TRow> : IGridScopes<TKey, TRow> where TKey
                     key = ChalkRows<TKey, TRow>.KeyFrom(row, 0);
                     seen = 0;
                 },
-                LocalJoinMaxRows = StandingViews.DefaultLocalJoinMaxRows,
                 Parameters = filter.Parameters,
                 StateBudget = _stateBudget,
                 Maintenance = _maintenance,

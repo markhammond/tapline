@@ -2521,9 +2521,6 @@ internal sealed partial class PivotProvider : BackgroundService, IDataProvider
                 RowHash = RowHash.Of, // (the view's checksum: Tapline's, of the cells it holds)
                 Exactness = ViewExactness.EqualUpToRounding, // (its figures are summed as DOUBLE)
                 Parameters = topic.Values.Count > 0 ? topic.Values : null,
-                LocalJoinMaxRows =
-                    StandingViews
-                        .DefaultLocalJoinMaxRows, // (a cross-source join's cap: none here, every table in process)
                 Maintenance = maintenance,
                 Tracker = _trackPlans ? topic.Plans ??= new PlanTracker() : null,
                 PlanSwap = maintenance == ViewMaintenance.Incremental
